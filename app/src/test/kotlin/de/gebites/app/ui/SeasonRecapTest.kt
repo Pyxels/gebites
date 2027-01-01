@@ -18,6 +18,7 @@ import de.gebites.core.api.SeasonOpeningDto
 import de.gebites.core.api.SketchCircleDto
 import de.gebites.core.api.SketchDto
 import de.gebites.core.api.SketchShapeDto
+import de.gebites.core.api.SpecialAwardDto
 import de.gebites.core.api.StandingDto
 import de.gebites.core.score.Season
 import de.gebites.core.score.ShownBreakdown
@@ -140,6 +141,28 @@ class SeasonRecapTest {
         assertEquals(nov.finalAtMs, recap.nowMs)
         // Without an account there is no "me" to tell it to
         assertNull(seasonRecapUi(told, nov, Owners(emptyList(), null), aging, nov.finalAtMs))
+    }
+
+    @Test
+    fun theAwardGivenByHandNamesItsPlayersAndMyPlace() {
+        fun special(
+            winner: String,
+            vararg runnersUp: String,
+        ) = seasonRecapUi(
+            told.copy(special = SpecialAwardDto("Mud king", "Rain.", winner, runnersUp.toList())),
+            nov,
+            owners,
+            null,
+            nov.finalAtMs,
+        )?.special
+        val award = assertNotNull(special("bob", "me"))
+        assertEquals(listOf("Mud king", "Rain.", "bob"), listOf(award.title, award.text, award.winner.id))
+        assertEquals(listOf("me"), award.runnersUp.map { it.id })
+        assertEquals(2, award.myRank)
+        assertEquals(1, special("me")?.myRank)
+        assertNull(assertNotNull(special("bob")).myRank)
+        // None from a server without one
+        assertNull(seasonRecapUi(told, nov, owners, null, nov.finalAtMs)?.special)
     }
 
     @Test

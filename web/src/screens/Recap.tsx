@@ -36,11 +36,11 @@ import {
   tenthsOf,
   winnerNames,
 } from "../recap";
-import type { AgingStepDto, AwardDto, MonthStartDto, RecapDto, StandingDto } from "../types";
+import type { AgingStepDto, AwardDto, MonthStartDto, RecapDto, SpecialAwardDto, StandingDto } from "../types";
 import { useEscape } from "../keys";
 import { useView } from "../view";
 import { useCounted } from "../count";
-import { storyPages } from "../story";
+import { specialPlaces, storyPages } from "../story";
 import { FeedbackIconButton } from "./Feedback";
 import { RecapStory } from "./RecapStory";
 
@@ -140,6 +140,7 @@ export function Recap({
             )}
             {data.podium.length ? <Podium rows={data.podium} owners={owners} /> : null}
             <Awards recap={data} owners={owners} now={now} onHow={onHowAwards} />
+            {data.special ? <SpecialAward award={data.special} owners={owners} /> : null}
             {data.mine ? <MyPoints recap={data} mine={data.mine} owners={owners} /> : null}
             {data.nextAging ? (
               <section>
@@ -375,6 +376,33 @@ function Awards({ recap, owners, now, onHow }: { recap: RecapDto; owners: Owners
         </section>
       ) : null}
     </>
+  );
+}
+
+/** The award given by hand: a card in its winner's colour with what it is for, who won it and the runners-up. */
+function SpecialAward({ award, owners }: { award: SpecialAwardDto; owners: Owners }) {
+  const [winner, ...runnersUp] = specialPlaces(award, owners);
+  return (
+    <section class="my-awards" style={{ "--mine": winner!.color.pastel }}>
+      <div class="awards-header">
+        <h2 class="recap-heading">Special award</h2>
+      </div>
+      <ul>
+        <li>
+          <Medal kind="special" winners={[[winner!]]} won />
+          <span class="award-text">
+            <span class="special-title">{award.title}</span>
+            <strong class="special-winner">{winner!.name}</strong>
+            <span class="special-text">{award.text}</span>
+            {runnersUp.length ? (
+              <span class="secondary small">
+                {runnersUp.length === 1 ? "Runner-up" : "Runners-up"}: {winnerNames(runnersUp.map((o) => [o]))}
+              </span>
+            ) : null}
+          </span>
+        </li>
+      </ul>
+    </section>
   );
 }
 

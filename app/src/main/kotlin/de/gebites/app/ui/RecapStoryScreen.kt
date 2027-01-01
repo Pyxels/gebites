@@ -1,6 +1,7 @@
 package de.gebites.app.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
@@ -223,16 +224,17 @@ internal fun RecapStoryScreen(
         Column(Modifier.safeDrawingPadding().widthIn(max = RECAP_WIDTH).fillMaxSize()) {
             StoryHeader(pages.size, index, clock, onDone, feedback)
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                val least = if (low && page is StoryPage.OfAward) 96.dp else 130.dp
+                val least = if (low && page.isAward) 96.dp else 130.dp
                 StoryBody(
                     room = maxHeight,
                     // The opening's land and the podium take all there is
-                    picture = least..(if (page is StoryPage.OfAward) 300.dp else maxHeight),
+                    picture = least..(if (page.isAward) 300.dp else maxHeight),
                     Modifier.verticalScroll(remember(index) { ScrollState(0) }),
                 ) {
                     when (page) {
                         is StoryPage.Opening -> OpeningPage(page.opening, recap, clock)
                         is StoryPage.OfAward -> AwardPage(page.award, clock, revealed, low)
+                        is StoryPage.Special -> SpecialPage(page.award, clock, revealed, low)
                         StoryPage.Podium -> PodiumPage(recap, clock, revealed, low)
                     }
                 }
@@ -265,6 +267,9 @@ internal fun RecapStoryScreen(
         }
     }
 }
+
+/** Whether it tells an award: then its picture leaves room for the places. */
+private val StoryPage.isAward: Boolean get() = this is StoryPage.OfAward || this is StoryPage.Special
 
 private const val PICTURE = "picture"
 
@@ -501,10 +506,13 @@ private fun CountedText(
     Text(shown, style = style, color = LocalGebitesColors.current.ink, maxLines = 1)
 }
 
-/** An award: its medal, its picture, who won it with what, and the first three places (mine below them). */
+/** An award's medal (left out on a [low] screen; grey until it is [revealed]), its [title] and what it is for ([help]). */
 @Composable
-private fun StoryBodyScope.AwardPage(
-    award: AwardUi,
+private fun AwardTitle(
+    @DrawableRes icon: Int,
+    winners: List<List<OwnerUi>>,
+    title: String,
+    help: String,
     clock: StoryClock,
     revealed: Boolean,
     low: Boolean,
@@ -518,14 +526,134 @@ private fun StoryBodyScope.AwardPage(
                     scaleY = f
                 },
             ) {
-                if (revealed) WonMedal(award, white = true) else HiddenMedal(award.kind)
+                if (revealed) WonMedal(icon, winners, white = true) else HiddenMedal(icon)
             }
         }
         Column(Modifier.weight(1f)) {
-            StoryTitle(stringResource(award.kind.title), Modifier.rise(clock, 100f), size = 27.sp)
-            StoryText(stringResource(award.kind.help), Modifier.rise(clock, 200f))
+            StoryTitle(title, Modifier.rise(clock, 100f), size = 27.sp)
+            StoryText(help, Modifier.rise(clock, 200f))
         }
     }
+}
+
+/**
+ * The award given by hand: its medal, its winner's badge (a question mark until they show), who won it, and the
+ * places when there are runners-up. Nothing was measured, so there are no values.
+ */
+@Composable
+private fun StoryBodyScope.SpecialPage(
+    award: SpecialAwardUi,
+    clock: StoryClock,
+    revealed: Boolean,
+    low: Boolean,
+) {
+    val colors = LocalGebitesColors.current
+    val winners = listOf(listOf(award.winner))
+    AwardTitle(R.drawable.ic_award_special, winners, award.title, award.text, clock, revealed, low)
+    val badge = if (low) 64.dp else 96.dp
+    Box(Modifier.asPicture().fillMaxSize().clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
+        if (revealed) {
+            Column(
+                Modifier.graphicsLayer {
+                    val f = overshoot(progress(clock.ms, STORY_REVEAL_MS, 450f)).coerceAtLeast(0f)
+                    scaleX = f
+                    scaleY = f
+                },
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Icon(
+                    painterResource(R.drawable.ic_crown),
+                    contentDescription = null,
+                    Modifier.size(30.dp),
+                    tint = colors.ink,
+                )
+                PodiumBadge(award.winner, badge)
+            }
+        } else {
+            Box(
+                // Where the badge comes, under its crown
+                Modifier
+                    .padding(top = 30.dp)
+                    .rise(clock, 300f)
+                    .size(badge)
+                    .background(HIDDEN, CircleShape)
+                    .border(3.dp, HIDDEN_DARK, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("?", style = boardText((badge.value * 0.41f).sp, FontWeight.W900), color = colors.ink)
+            }
+        }
+    }
+    Text(
+        winnerLine(winners, null),
+        Modifier.rise(clock, STORY_REVEAL_MS),
+        style = recapHeadlineStyle(28.sp),
+        color = colors.ink,
+    )
+    if (award.runnersUp.isNotEmpty()) {
+        PlacesCard {
+            (listOf(award.winner) + award.runnersUp).forEachIndexed { i, owner ->
+                if (i > 0) BlockDivider()
+                SpecialPlaceRow(owner, i + 1, placeMs(i, i + 1), clock)
+            }
+        }
+    }
+}
+
+/** A place in the award given by hand: its [rank] and who, from [atMs] on. */
+@Composable
+private fun SpecialPlaceRow(
+    owner: OwnerUi,
+    rank: Int,
+    atMs: Float,
+    clock: StoryClock,
+) {
+    val name = ownerName(owner)
+    val spoken = "${formatOrdinal(rank)}, $name"
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .rise(clock, atMs)
+            .clearAndSetSemantics { contentDescription = spoken }
+            .padding(vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        PlaceRank(listOf(owner), rank)
+        val weight = if (owner.isMe) FontWeight.W800 else FontWeight.W600
+        Text(name, style = boardText(17.sp, weight), color = LocalGebitesColors.current.ink)
+    }
+}
+
+/** The white card the places of an award stand in. */
+@Composable
+private fun PlacesCard(content: @Composable () -> Unit) {
+    Column(
+        Modifier
+            .outset(CARD_OUTSET)
+            .fillMaxWidth()
+            .background(LocalGebitesColors.current.surface, StoryCard)
+            .padding(start = 18.dp, top = 6.dp, end = 18.dp, bottom = 8.dp),
+    ) { content() }
+}
+
+/** An award: its medal, its picture, who won it with what, and the first three places (mine below them). */
+@Composable
+private fun StoryBodyScope.AwardPage(
+    award: AwardUi,
+    clock: StoryClock,
+    revealed: Boolean,
+    low: Boolean,
+) {
+    AwardTitle(
+        award.kind.icon,
+        award.winners,
+        stringResource(award.kind.title),
+        stringResource(award.kind.help),
+        clock,
+        revealed,
+        low,
+    )
     val measurer = rememberTextMeasurer()
     val you = stringResource(R.string.you)
     val scene =
@@ -535,13 +663,7 @@ private fun StoryBodyScope.AwardPage(
     Canvas(Modifier.asPicture().fillMaxSize()) { drawAward(clock.ms, scene) }
     Winner(award, Modifier.rise(clock, STORY_REVEAL_MS))
     if (award.ranking.places.isNotEmpty()) {
-        Column(
-            Modifier
-                .outset(CARD_OUTSET)
-                .fillMaxWidth()
-                .background(LocalGebitesColors.current.surface, StoryCard)
-                .padding(start = 18.dp, top = 6.dp, end = 18.dp, bottom = 8.dp),
-        ) {
+        PlacesCard {
             award.ranking.places.forEachIndexed { i, place ->
                 if (i > 0) BlockDivider()
                 PlaceRow(award, place, placeMs(i, place.rank), clock)
@@ -576,14 +698,16 @@ private fun Winner(
 
 /** The medal, grey with the award's icon, until its winner shows. */
 @Composable
-private fun HiddenMedal(kind: AwardKind) {
+private fun HiddenMedal(
+    @DrawableRes icon: Int,
+) {
     Box(Modifier.size(64.dp, 80.dp)) {
         Box(
             Modifier.size(64.dp).background(HIDDEN, CircleShape).border(3.dp, HIDDEN_DARK, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                painterResource(kind.icon),
+                painterResource(icon),
                 contentDescription = null,
                 Modifier.size(32.dp),
                 tint = LocalGebitesColors.current.ink,
@@ -600,7 +724,6 @@ private fun PlaceRow(
     atMs: Float,
     clock: StoryClock,
 ) {
-    val colors = LocalGebitesColors.current
     val names = winnerNames(listOf(place.owners))
     val spoken = "${formatOrdinal(place.rank)}, $names, ${awardAmount(award.kind, place.value)}"
     val counted by remember(clock, place) {
@@ -614,20 +737,7 @@ private fun PlaceRow(
             .padding(top = 7.dp, bottom = 9.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        // On two colours at once no digit reads: a pair's stands on the plain ground
-        val owner = place.owners.singleOrNull()
-        Box(
-            Modifier
-                .circleAround(24.dp)
-                .background(owner?.let { ownersFill(place.owners) } ?: SolidColor(colors.ground), CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                place.rank.toString(),
-                style = boardText(13.sp, FontWeight.W800),
-                color = owner?.let { Color(it.color.badgeText) } ?: colors.ink,
-            )
-        }
+        PlaceRank(place.owners, place.rank)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             BarLabel(names, awardAmount(award.kind, counted), isMine = place.isMine)
             val share = if (award.value > 0) (place.value / award.value).toFloat().coerceIn(0f, 1f) else 0f
@@ -645,6 +755,29 @@ private fun PlaceRow(
                 },
             )
         }
+    }
+}
+
+/** The [rank] of a place in its [owners]' colour. */
+@Composable
+private fun PlaceRank(
+    owners: List<OwnerUi>,
+    rank: Int,
+) {
+    val colors = LocalGebitesColors.current
+    // On two colours at once no digit reads: a pair's stands on the plain ground
+    val owner = owners.singleOrNull()
+    Box(
+        Modifier
+            .circleAround(24.dp)
+            .background(owner?.let { ownersFill(owners) } ?: SolidColor(colors.ground), CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            rank.toString(),
+            style = boardText(13.sp, FontWeight.W800),
+            color = owner?.let { Color(it.color.badgeText) } ?: colors.ink,
+        )
     }
 }
 
@@ -783,6 +916,7 @@ private fun MineCard(
         when (page) {
             is StoryPage.Opening -> return
             is StoryPage.OfAward -> mineText(page.award) ?: return
+            is StoryPage.Special -> specialMineText(page.award) ?: return
             StoryPage.Podium -> recapHeadlineText(recapHeadline(recap) ?: return, formatMonth(recap.season))
         }
     Column(
@@ -803,6 +937,15 @@ private fun MineCard(
         listOfNotNull(line, circles).forEach { StoryText(it, color = colors.inkSecondary) }
     }
 }
+
+/** "You won it" or "You came 2nd" in the award given by hand; null when I am not in it. */
+@Composable
+private fun specialMineText(award: SpecialAwardUi): Pair<String, String?>? =
+    when (val rank = award.myRank) {
+        null -> null
+        1 -> stringResource(R.string.story_i_won) to null
+        else -> stringResource(R.string.story_i_came_special, formatOrdinal(rank)) to null
+    }
 
 /**
  * How I did in [award]: a line, and how far ahead or behind, with whom I share it or what it takes; null when the

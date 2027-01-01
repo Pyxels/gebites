@@ -137,6 +137,7 @@ services.gebites = {
 | `publicUrl` | `null` | The address players reach the server at; needed for Polar and for notifications in the web app (Web Push) |
 | `polar.*` | off | See [Polar on the server](#polar-on-the-server) |
 | `minAppVersion` | `null` | Oldest app version served, see [App updates](#app-updates) |
+| `specialAwards` | `{}` | Surprise awards by season, see [Special awards](#special-awards) |
 | `maxHeap` | `"512m"` | JVM heap (`-Xmx`) |
 | `memoryMax` | `"1G"` | systemd `MemoryMax`; keep it about 512 MiB above `maxHeap` |
 | `backup.*` | off | See [Backups](#backups) |
@@ -412,6 +413,31 @@ services.gebites.minAppVersion = "0.5.0";
 Lowering it again unblocks older apps with their next sync. The web app
 always comes from the server, so it is never out of date.
 
+### Special awards
+
+A season can get one surprise award by hand, on top of the seven the server
+works out. Nothing tells of it until the season is final; then it has its own
+page in the recap's story and a card in the overview.
+
+```nix
+services.gebites.specialAwards."2026-12" = {
+  title = "Mud king";
+  text = "Ran the forest loop in the worst rain of the year.";
+  winner = "Lena";
+  runnersUp = ["Tom" "Mia"]; # optional, second place first
+};
+```
+
+- Set it before the season is final (48 hours after the month ends, German
+  time): the story opens by itself only once. Leave old ones in place, else
+  they go from their recaps.
+- Players are names, or ids (`gebites-admin players`), which stay when somebody
+  is renamed. The log warns of one the server does not know; without a known
+  winner the award is left out.
+- Android apps from before special awards do not show it.
+- It is readable in the Nix store and in your configuration, also before the
+  season is final.
+
 ### Without NixOS
 
 `nix build .#server` gives `result/bin/gebites-server`, and `nix build .#web`
@@ -433,6 +459,7 @@ the web app. The server reads its settings from the environment:
 | `GEBITES_POLAR_WEBHOOK` | `true` | Whether the server sets up Polar's webhook |
 | `GEBITES_FEEDBACK_DIR` | `feedback` beside the database | Feedback reports |
 | `GEBITES_MIN_APP_VERSION` | the server's own | Oldest app version served, `major.minor.patch` |
+| `GEBITES_SPECIAL_AWARDS_FILE` | | JSON file of [special awards](#special-awards): `{"2026-12": {"title", "text", "winner", "runnersUp"}}` |
 | `GEBITES_MAX_HEAP` | `512m` | JVM heap (`-Xmx`) |
 
 Exit statuses: 78 is a refused setting and 65 a database row the server cannot

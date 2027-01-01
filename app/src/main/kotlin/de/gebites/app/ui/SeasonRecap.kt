@@ -15,6 +15,7 @@ import de.gebites.core.api.AwardPlaceDto
 import de.gebites.core.api.RecapDto
 import de.gebites.core.api.ScoresDto
 import de.gebites.core.api.SketchDto
+import de.gebites.core.api.SpecialAwardDto
 import de.gebites.core.geo.LandGeometry
 import de.gebites.core.notify.isAfterSeen
 import de.gebites.core.notify.wrapUpSeason
@@ -76,6 +77,18 @@ data class AwardUi(
     val circles: CircleLand? = null,
 )
 
+/** The award given by hand for a season ([SpecialAwardDto]): its [title], what for ([text]), and who got it. */
+@Immutable
+data class SpecialAwardUi(
+    val title: String,
+    val text: String,
+    val winner: OwnerUi,
+    val runnersUp: List<OwnerUi> = emptyList(),
+) {
+    /** My place, 1 for the winner; null when I am not in it. */
+    val myRank: Int? get() = (listOf(winner) + runnersUp).indexOfFirst { it.isMe }.takeIf { it >= 0 }?.plus(1)
+}
+
 /**
  * My best place in an award when I won none ([AwardPlaceDto]): [gap] behind the [winners], who have [best]. I
  * ([me]) have [mine]: what [best] as shown leaves after the gap, so the three numbers add up.
@@ -123,8 +136,8 @@ internal fun awardCompany(winners: List<List<OwnerUi>>): Pair<List<OwnerUi>, Lis
 /**
  * A final season looked back on, as the server worked it out ([RecapDto]): the [podium] (up to three that scored),
  * [mine] (null when I did not score), my [runsClaimed] in it, its [awards] and my best place when I won none
- * ([myBestAward]), how many [scorers] it had, how its story opens ([opening], null without a claim) and the
- * [nextAging] step of my land as of [nowMs].
+ * ([myBestAward]), how many [scorers] it had, how its story opens ([opening], null without a claim), the
+ * award given by hand ([special]) and the [nextAging] step of my land as of [nowMs].
  */
 @Immutable
 data class SeasonRecapUi(
@@ -138,6 +151,7 @@ data class SeasonRecapUi(
     val awards: List<AwardUi> = emptyList(),
     val myBestAward: AwardPlaceUi? = null,
     val opening: SeasonOpeningUi? = null,
+    val special: SpecialAwardUi? = null,
 )
 
 /** What the recap says first about my result (see [recapHeadline]). */
@@ -399,6 +413,10 @@ fun seasonRecapUi(
                         .distinct()
                         .associateWith(owners::resolve),
                 )
+            },
+        special =
+            recap.special?.let {
+                SpecialAwardUi(it.title, it.text, owners.resolve(it.winner), it.runnersUp.map(owners::resolve))
             },
     )
 }

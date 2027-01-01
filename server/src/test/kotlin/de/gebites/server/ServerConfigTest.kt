@@ -1,5 +1,7 @@
 package de.gebites.server
 
+import de.gebites.core.score.Season
+import java.io.File
 import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -229,6 +231,46 @@ class ServerConfigTest {
             "ftp://g.example",
         )) {
             assertFailsWith<IllegalStateException>(bad) { ServerConfig.publicUrl(bad) }
+        }
+    }
+
+    @Test
+    fun specialAwards() {
+        fun awards(json: String) =
+            ServerConfig
+                .fromEnv(
+                    mapOf(
+                        "GEBITES_INVITE_CODE" to "dev-invite",
+                        "GEBITES_SPECIAL_AWARDS_FILE" to
+                            File
+                                .createTempFile("awards", ".json")
+                                .apply {
+                                    deleteOnExit()
+                                    writeText(json)
+                                }.path,
+                    ),
+                )
+        val config =
+            awards(
+                """{"2026-12":{"title":"Mud king","text":"Rain.","winner":"Lena","runnersUp":["Tom"]},
+                    "2027-01":{"title":"Owl","text":"Night.","winner":"Tom"}}""",
+            )
+        assertEquals(
+            mapOf(
+                Season(2026, 12) to SpecialAward("Mud king", "Rain.", "Lena", listOf("Tom")),
+                Season(2027, 1) to SpecialAward("Owl", "Night.", "Tom"),
+            ),
+            config.specialAwards,
+        )
+        // A surprise: the log only counts them
+        assertTrue("specialAwards=2" in config.toString() && "Mud king" !in config.toString())
+        assertFailsWith<IllegalStateException> { awards("""{"2026-13":{"title":"a","text":"b","winner":"c"}}""") }
+        assertFailsWith<IllegalStateException> { awards("""{"2026-12":{"title":" ","text":"b","winner":"c"}}""") }
+        assertFailsWith<IllegalStateException> { awards("""{"2026-12":{"title":"a"}}""") }
+        assertFailsWith<IllegalStateException> {
+            ServerConfig.fromEnv(
+                mapOf("GEBITES_INVITE_CODE" to "dev-invite", "GEBITES_SPECIAL_AWARDS_FILE" to "/nowhere.json"),
+            )
         }
     }
 }

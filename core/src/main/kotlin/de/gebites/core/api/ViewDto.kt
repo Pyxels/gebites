@@ -266,6 +266,18 @@ data class SeasonOpeningDto(
     val elsewhere: Int = 0,
 )
 
+/**
+ * The award the server's operator gave by hand for a season (concept rule 48): its [title], what it is for ([text]),
+ * the [winner]'s player id and the [runnersUp]'s, from second place on.
+ */
+@Serializable
+data class SpecialAwardDto(
+    val title: String,
+    val text: String,
+    val winner: String,
+    val runnersUp: List<String> = emptyList(),
+)
+
 /** My best place (2 or lower) in the award [kind], [gap] behind its [winners], in the unit of [AwardDto.value]. */
 @Serializable
 data class AwardPlaceDto(
@@ -281,7 +293,8 @@ data class AwardPlaceDto(
  * [podium] is the first three rows that scored, [mine] my row (absent when I did not score), [runsClaimed] my runs that
  * claimed in it, [awards] its awards in the order they show and [myBestAward] my best place when I won none of them,
  * [nextAging] the next aging step of my land now (absent without one within about 30 days), [scorers] how many players
- * scored in it (0 from an older server), [opening] how its story opens (absent without a claim). [existed]: I joined
+ * scored in it (0 from an older server), [opening] how its story opens (absent without a claim), [special] the award given by hand
+ * (absent without one; older apps leave it out). [existed]: I joined
  * before the season ended, so it opens by itself once. [runsClaimed], [existed] and [scorers] are always encoded (the
  * web app reads them as they are). Carries an `ETag`.
  */
@@ -298,6 +311,7 @@ data class RecapDto(
     @EncodeDefault val existed: Boolean = true,
     @EncodeDefault val scorers: Int = 0,
     val opening: SeasonOpeningDto? = null,
+    val special: SpecialAwardDto? = null,
 )
 
 /**

@@ -73,6 +73,7 @@ import de.gebites.core.api.RunTrackDto
 import de.gebites.core.api.RunUpload
 import de.gebites.core.api.ScoresDto
 import de.gebites.core.api.SeasonOpeningDto
+import de.gebites.core.api.SpecialAwardDto
 import de.gebites.core.api.StandingDto
 import de.gebites.core.api.StandingsDto
 import de.gebites.core.api.StandingsGraphDto
@@ -260,6 +261,7 @@ class GameService(
         { c, l, m, before -> before?.replayed(c, l, m) ?: ReplayedLog.of(c, l, m) },
     private val approve: (ReplayedLog, LandmarkPoint, LandmarkTrace) -> ReplayedLog? = ReplayedLog::approved,
     private val snapshotFile: File? = null,
+    private val specialAwards: Map<Season, SpecialAward> = emptyMap(),
 ) : AutoCloseable {
     private val lock = ReentrantLock()
     private val inviteLimits = InviteLimits(clock)
@@ -2525,6 +2527,30 @@ class GameService(
         return TaggedView(tag, view)
     }
 
+    /** The players the special awards name that are not registered, as "2026-12: Lena". */
+    fun unknownSpecialPlayers(): List<String> =
+        lock.withLock {
+            specialAwards.flatMap { (season, award) ->
+                (listOf(award.winner) + award.runnersUp)
+                    .filter { players.named(it) == null }
+                    .map { "${season.key}: $it" }
+            }
+        }
+
+    /**
+     * The special award of [season] (rule 48) with its players among [rows]; null without one or when its winner is not
+     * registered. Runners-up who are not, or who are named twice, are left out.
+     */
+    private fun specialAwardDto(
+        season: Season,
+        rows: Map<String, PlayerRow>,
+    ): SpecialAwardDto? {
+        val award = specialAwards[season] ?: return null
+        val winner = rows.named(award.winner)?.id ?: return null
+        val runnersUp = award.runnersUp.mapNotNull { rows.named(it)?.id }.distinct() - winner
+        return SpecialAwardDto(oneLine(award.title), oneLine(award.text), winner, runnersUp)
+    }
+
     /**
      * `GET /view/recap` for [player]: the recap of [season] (default: last month, [seasonRecap]);
      * 404 `not_final` while it is not final. The next aging step is worked out now, so the tag changes with it.
@@ -2562,6 +2588,7 @@ class GameService(
                     recap.opening?.let {
                         SeasonOpeningDto(it.runs, it.players, it.claimedM2, sketchDto(it.sketch), it.elsewhere)
                     },
+                special = specialAwardDto(s, rows),
             )
         return TaggedView(tag, view)
     }

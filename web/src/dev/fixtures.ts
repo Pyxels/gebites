@@ -373,6 +373,12 @@ export function recap(season: string, now: number, w: MockWorld = mockWorld(now)
         [["p-mia", "p-tom"], 1_600_000],
       ]),
     ],
+    special: {
+      title: "Mud king",
+      text: "Ran the forest loop in the worst rain of the year, twice.",
+      winner: "p-lena",
+      runnersUp: ["p-tom", ME.id],
+    },
     opening: {
       runs: 27,
       players: 6,

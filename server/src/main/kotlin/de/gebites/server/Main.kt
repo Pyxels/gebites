@@ -38,7 +38,12 @@ fun main(args: Array<String>) {
     }
     val service =
         try {
-            GameService(Store.open(config.db), config.inviteCode, snapshotFile = File(config.db + ".world"))
+            GameService(
+                Store.open(config.db),
+                config.inviteCode,
+                snapshotFile = File(config.db + ".world"),
+                specialAwards = config.specialAwards,
+            )
         } catch (e: UnreadableDataException) {
             log.error(
                 "Cannot start: {}. Fix or remove that row in {} (stop the server, copy the database first), or " +
@@ -49,6 +54,9 @@ fun main(args: Array<String>) {
             )
             exitProcess(EXIT_UNREADABLE)
         }
+    service.unknownSpecialPlayers().forEach {
+        log.warn("The special award of {} is no player's id or name; left out (an award without its winner whole)", it)
+    }
     val feedback = FeedbackStore(File(config.feedbackDir))
     val garmin = GarminService(service, config.garminSecret)
     val polar = PolarService(service, config.polar)
