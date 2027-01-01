@@ -414,9 +414,7 @@ function SpecialPage({ award, owners, t }: { award: SpecialAwardDto; owners: Own
               <span class="story-rank" style={{ background: o.color.base, color: o.color.badgeText }}>
                 {i + 1}
               </span>
-              <span class="grow award-bar-label">
-                <span>{o.name}</span>
-              </span>
+              <span class="grow special-place">{o.name}</span>
             </li>
           ))}
         </ol>

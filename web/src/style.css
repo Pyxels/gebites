@@ -4728,6 +4728,14 @@ a:focus-visible {
   font-weight: 800;
 }
 
+.special-place {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.story-mine .special-place,
 .story-mine .award-bar-label > :first-child {
   font-weight: 800;
 }
@@ -4878,13 +4886,23 @@ button.story-previous {
   }
 }
 
+/* A phone on its side: who won matters more than their badge */
+@media (max-height: 450px) {
+  .story-special {
+    display: none;
+  }
+}
+
 @media (max-height: 640px) {
   .story-award .medal {
     display: none;
   }
 
-  .story-special {
-    min-height: 130px !important;
+  .story-special .owner-badge,
+  .story-unknown {
+    width: 64px !important;
+    height: 64px !important;
+    font-size: 26px;
   }
 
   .story-picture {
