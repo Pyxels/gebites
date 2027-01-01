@@ -2548,7 +2548,7 @@ class GameService(
         val award = specialAwards[season] ?: return null
         val winner = rows.named(award.winner)?.id ?: return null
         val runnersUp = award.runnersUp.mapNotNull { rows.named(it)?.id }.distinct() - winner
-        return SpecialAwardDto(award.title.trim(), award.text.trim(), winner, runnersUp)
+        return SpecialAwardDto(oneLine(award.title), oneLine(award.text), winner, runnersUp)
     }
 
     /**

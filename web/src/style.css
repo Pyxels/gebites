@@ -4608,6 +4608,12 @@ a:focus-visible {
   gap: 14px;
 }
 
+/* The admin's own words (a special award's) may be longer than the line */
+.story-award .story-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .story-award h1 {
   font-size: 27px;
 }

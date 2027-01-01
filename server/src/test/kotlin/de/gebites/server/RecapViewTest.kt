@@ -182,7 +182,7 @@ class RecapViewTest {
     fun aSpecialAwardShowsInItsSeasonsRecapOnceFinal() {
         val awards =
             mapOf(
-                nov to SpecialAward("Mud king", "Ran in the rain.", "BOB", listOf("Nobody", "Ann", "bob")),
+                nov to SpecialAward("Mud king", "Ran in\n  the rain.\n", "BOB", listOf("Nobody", "Ann", "bob")),
                 nov.previous() to SpecialAward("Ghost", "Never seen.", "Casper"),
             )
         GameService(Store.open(tmp.root.resolve("s.db").path), "code", { now }, specialAwards = awards).use { service ->

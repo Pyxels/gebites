@@ -49,6 +49,11 @@ internal fun readSpecialAwards(file: File): Map<Season, SpecialAward> {
     }
 }
 
+private val WHITESPACE = Regex("""\s+""")
+
+/** [text] on one line: one wrapped in the configuration reads the same in the app and the web app. */
+internal fun oneLine(text: String): String = text.trim().replace(WHITESPACE, " ")
+
 /** The player [who] names, by id or else by name as registering compares them; null when there is none. */
 internal fun Map<String, PlayerRow>.named(who: String): PlayerRow? =
     this[who.trim()]
